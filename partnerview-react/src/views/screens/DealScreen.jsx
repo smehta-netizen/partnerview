@@ -547,26 +547,104 @@ export default function DealScreen({ v }) {
                         <span>Detailed requirements</span>
                       </button>
                     </h2>
-                    <p className="s-4a5e94">Owned by the AE. Only approved items move to the project.</p>
+                    <p className="s-4a5e94">Owned by the AE. Items at Approved, Sent to client or Signed off move to the project.</p>
                   </div>
-                  <button className="s-8f66bf" onClick={v.dv?.approveAll} disabled={on(v.dv?.approveAllOff)} style={{ border: `1px solid ${v.dv?.approveB?.bd ?? ""}`, background: v.dv?.approveB?.bg, color: v.dv?.approveB?.fg, cursor: v.dv?.approveB?.cur, font: "inherit", fontSize: "13px", fontWeight: "600" }}>Approve all</button>
+                  <div className="s-4b41f8">
+                    {on(v.dv?.dx?.canImport) && (<>
+                      <label className={["pv-file", "s-11352b"].join(" ")} title="Import an Excel or CSV file">
+                        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M12 15V3"></path>
+                          <path d="M7 8l5-5 5 5"></path>
+                          <path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"></path>
+                        </svg>
+                        Import
+                        <input className="s-e8a4b7" type="file" accept=".xlsx,.xls,.csv" onChange={v.dv?.dx?.pick} aria-label="Import DRD from an Excel or CSV file" />
+                      </label>
+                    </>)}
+                    <div className="s-a8a903">
+                      {" "}
+                      <button className="s-2e88d5" onClick={v.dv?.dx?.toggleMenu} aria-expanded={v.dv?.dx?.menuOpen} aria-haspopup="menu">
+                        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M12 3v12"></path>
+                          <path d="M7 10l5 5 5-5"></path>
+                          <path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"></path>
+                        </svg>
+                        Export
+                        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M6 9l6 6 6-6"></path>
+                        </svg>
+                      </button>
+                      {" "}
+                      {on(v.dv?.dx?.menuOpen) && (<>
+                        <div className="s-84aef2" role="menu" aria-label="Export DRD">
+                          <button className="s-e72f06" role="menuitem" onClick={v.dv?.dx?.xlsx}>
+                            <span>Excel (.xlsx)</span>
+                            <span className="s-961008">Includes a field guide sheet</span>
+                          </button>
+                          <button className="s-e72f06" role="menuitem" onClick={v.dv?.dx?.csv}>
+                            <span>CSV (.csv)</span>
+                            <span className="s-961008">DRD rows only</span>
+                          </button>
+                        </div>
+                      </>)}
+                    </div>
+                    <button className="s-8f66bf" onClick={v.dv?.approveAll} disabled={on(v.dv?.approveAllOff)} style={{ border: `1px solid ${v.dv?.approveB?.bd ?? ""}`, background: v.dv?.approveB?.bg, color: v.dv?.approveB?.fg, cursor: v.dv?.approveB?.cur, font: "inherit", fontSize: "13px", fontWeight: "600" }}>Approve all</button>
+                  </div>
                 </div>
+                {on(v.dv?.dx?.show) && (<>
+                  <div className="s-f8ef7a" role="region" aria-label="Import preview">
+                    <div className="s-c2306d">
+                      <div className="s-b49e3c">
+                        <p className="s-47b17f">{"Import from "}{v.dv?.dx?.file}</p>
+                        {on(v.dv?.dx?.ok) && (<>
+                          <p className="s-9424bd">{v.dv?.dx?.summary}</p>
+                        </>)}
+                        {on(v.dv?.dx?.noRows) && (<>
+                          <p className="s-5c90e3">No rows with a DR Project to import.</p>
+                        </>)}
+                        {on(v.dv?.dx?.isErr) && (<>
+                          <p className="s-42b705">{v.dv?.dx?.err}</p>
+                        </>)}
+                      </div>
+                      <div className="s-b9b7b5">
+                        <button className="s-ed37ba" onClick={v.dv?.dx?.cancel}>Cancel</button>
+                        {on(v.dv?.dx?.hasApply) && (<>
+                          <button className="s-b27775" onClick={v.dv?.dx?.apply}>{v.dv?.dx?.applyLabel}</button>
+                        </>)}
+                      </div>
+                    </div>
+                    {on(v.dv?.dx?.hasUpdNote) && (<>
+                      <p className="s-568b4a">{v.dv?.dx?.updNote}</p>
+                    </>)}
+                    {on(v.dv?.dx?.hasWarns) && (<>
+                      <ul className="s-e72ffd">
+                        {list(v.dv?.dx?.warns).map((w, i0) => (<React.Fragment key={i0}>
+                          <li>{w?.t}</li>
+                        </React.Fragment>))}
+                        {on(v.dv?.dx?.hasMore) && (<>
+                          <li>{v.dv?.dx?.moreWarns}</li>
+                        </>)}
+                      </ul>
+                    </>)}
+                    {on(v.dv?.dx?.hasIgnored) && (<>
+                      <p className="s-e00ff6">{v.dv?.dx?.ignored}</p>
+                    </>)}
+                  </div>
+                </>)}
                 {on(v.cl?.k6?.open) && (<>
                   <div className="s-987eb2">
-                    <div className="s-0fbd06">
-                      <div className="s-3627d6">
-                        <span>OK</span>
-                        <span>Requirement</span>
-                        <span>Pain point</span>
-                        <span>Champion</span>
-                        <span>Economic buyer</span>
+                    <div className="s-b99680">
+                      <div className="s-16ef95">
+                        <span>DR ID</span>
+                        <span>DR Project</span>
+                        <span>Pain Point Map</span>
+                        <span>Priority for Champion</span>
+                        <span>Priority for EB</span>
                         <span>Status</span>
                       </div>
                       {list(v.dv?.drd).map((r, i0) => (<React.Fragment key={i0}>
-                        <div className="s-0c74e8">
-                          <span>
-                            <input className="s-807da2" type="checkbox" id={r?.id} aria-label={r?.approveA} checked={on(r?.ok)} disabled={on(r?.locked)} onChange={r?.toggle} />
-                          </span>
+                        <div className="s-f25422">
+                          <span className="s-9107d3">{r?.drId}</span>
                           <span className="s-9b92d2">
                             <button className="s-5125b8" onClick={r?.open} aria-label={r?.openA}>{r?.req}</button>
                             {on(r?.hasChat) && (<>
@@ -582,10 +660,40 @@ export default function DealScreen({ v }) {
                           <span className="s-ec2d63">{r?.champ}</span>
                           <span className="s-ec2d63">{r?.eb}</span>
                           <span>
-                            <span className="s-1e4be5" style={{ background: r?.pill?.bg, color: r?.pill?.fg }}>{r?.status}</span>
+                            <select className="s-1bb7d8" aria-label={r?.statusA} value={r?.status ?? ""} onChange={r?.setStatus} disabled={on(r?.locked)} style={{ background: r?.pill?.bg, color: r?.pill?.fg, font: "inherit", fontSize: "12.5px", fontWeight: "600", cursor: "pointer" }}>
+                              {list(r?.stOpts).map((o, i1) => (<React.Fragment key={i1}>
+                                <option value={o?.v}>{o?.label}</option>
+                              </React.Fragment>))}
+                            </select>
                           </span>
                         </div>
                       </React.Fragment>))}
+                      {on(v.dv?.dn?.empty) && (<>
+                        <p className="s-2ae6e1">{v.dv?.dn?.emptyText}</p>
+                      </>)}
+                      {on(v.dv?.dn?.can) && (<>
+                        <div className="s-b37b34">
+                          <span className="s-69c454" aria-hidden="true">+</span>
+                          <input className="s-3c4fd5" aria-label="New requirement" type="text" value={v.dv?.dn?.req ?? ""} onChange={v.dv?.dn?.setReq} placeholder="DR Project" />
+                          <input className="s-3c4fd5" aria-label="Pain point for the new requirement" type="text" value={v.dv?.dn?.pain ?? ""} onChange={v.dv?.dn?.setPain} placeholder="Pain Point Map" />
+                          <select className="s-fa131c" aria-label="Priority for Champion, new item" value={v.dv?.dn?.champ ?? ""} onChange={v.dv?.dn?.setChamp}>
+                            <option value="">Not set</option>
+                            <option>High</option>
+                            <option>Medium</option>
+                            <option>Low</option>
+                            <option>Needs More Info</option>
+                          </select>
+                          <select className="s-fa131c" aria-label="Priority for EB, new item" value={v.dv?.dn?.eb ?? ""} onChange={v.dv?.dn?.setEb}>
+                            <option value="">Not set</option>
+                            <option>High</option>
+                            <option>Medium</option>
+                            <option>Low</option>
+                            <option>Needs More Info</option>
+                          </select>
+                          <button className="s-931481" onClick={v.dv?.dn?.add} disabled={on(v.dv?.dn?.off)} style={{ border: `1px solid ${v.dv?.dn?.b?.bd ?? ""}`, background: v.dv?.dn?.b?.bg, color: v.dv?.dn?.b?.fg, cursor: v.dv?.dn?.b?.cur, font: "inherit", fontSize: "13px", fontWeight: "600", whiteSpace: "nowrap" }}>Add item</button>
+                        </div>
+                        <p className="s-5818f3">New items start as Draft and get the next DR ID. Open an item to fill in the rest of its fields.</p>
+                      </>)}
                     </div>
                   </div>
                 </>)}

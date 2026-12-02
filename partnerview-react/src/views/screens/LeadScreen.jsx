@@ -385,6 +385,43 @@ export default function LeadScreen({ v }) {
                     </div>
                   </>)}
                 </div>
+                <div className="s-73c3b6">
+                  <div className="s-9870f5">
+                    <h2 className="s-fa1f03">
+                      <button className="s-72c5bc" onClick={v.cl?.k51?.toggle} aria-expanded={v.cl?.k51?.exp}>
+                        <svg className="s-0d7706" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" style={{ transform: `rotate(${v.cl?.k51?.rot ?? ""})`, transition: "transform 0.15s" }}>
+                          <path d="M9 6l6 6-6 6"></path>
+                        </svg>
+                        <span>Lead team</span>
+                        <span className="s-ab03c1">{v.lv?.teamCount}</span>
+                      </button>
+                    </h2>
+                    <button className="s-15b8f0" onClick={v.lv?.addMember} disabled={on(v.lv?.addMemberOff)} style={{ border: `1px solid ${v.lv?.addMemberB?.bd ?? ""}`, background: v.lv?.addMemberB?.bg, color: v.lv?.addMemberB?.fg, cursor: v.lv?.addMemberB?.cur, font: "inherit", fontSize: "12.5px", fontWeight: "600" }}>+ Add member</button>
+                  </div>
+                  {on(v.cl?.k51?.open) && (<>
+                    {list(v.lv?.team).map((m, i0) => (<React.Fragment key={i0}>
+                      <div className="s-3a1f86">
+                        <span className="s-9226a0" aria-hidden="true">{m?.initials}</span>
+                        <span className="s-4ad4e4">
+                          {" "}
+                          <span className="s-6de5a7">{m?.name}</span>
+                          {" "}
+                          <span className="s-e02b7d">{m?.role}</span>
+                          {" "}
+                          {on(m?.hasSub) && (<>
+                            {" "}
+                            <span className="s-74072e">{m?.sub}</span>
+                            {" "}
+                          </>)}
+                        </span>
+                        {on(m?.canRemove) && (<>
+                          <button className="s-648015" onClick={m?.remove} aria-label={m?.removeA}>Remove</button>
+                        </>)}
+                      </div>
+                    </React.Fragment>))}
+                    <p className="s-60d020">{v.lv?.teamNote}</p>
+                  </>)}
+                </div>
               </div>
             </>)}
           </div>

@@ -459,10 +459,148 @@ export default class PartnerViewLogic extends DCLogic {
     this._t = setTimeout(() => this.setState({ toast: '' }), 2800);
   }
 
-  openDeal(id, tab) { this.setState({ screen: 'deal', dealId: id, tab: tab || 'overview', modal: '', qSel: '', drdOpen: '' }); }
+  openDeal(id, tab) { this.setState({ screen: 'deal', dealId: id, tab: tab || 'overview', modal: '', qSel: '', drdOpen: '', drdNew: {}, drdImp: null, drdExp: false }); }
   canSeeLeads(st) { const u = this.userOf(st); return st.role === 'admin' || u.short === 'Admin' || u.short === 'AE'; }
   openLead(id) { if (!this.canMenu(this.state, 'leads')) { this.flash('Leads are visible to Admins and AEs only.'); return; } this.setState({ screen: 'lead', leadId: id, modal: '', leadEdit: '', leadForm: null, ltab: 'overview', taskOpen: '', chatOn: null }); }
   openProject(id) { this.setState({ screen: 'project', dealId: id, modal: '', ptab: 'overview', pMs: '', reqPick: null, reqMin: false, reqOpen: '', chatOn: null, chatPrev: null, taskOpen: '' }); }
+
+  drdSpec() {
+    const T = 'Any text';
+    return {
+      fields: [
+        { k: 'drId', label: 'DR ID', kind: 'id', req: 'No', allowed: 'Assigned by PartnerView', def: 'System-assigned id. Keep it to update an existing item on import; leave it blank to add a new one.' },
+        { k: 'req', label: 'DR Project', kind: 'short', req: 'Yes', allowed: T, def: 'The name of the project or initiative this design requirement belongs to.' },
+        { k: 'summary', label: 'DR Summary', kind: 'long', req: 'No', allowed: T, def: 'A short summary of what this design requirement covers.' },
+        { k: 'owner', label: 'Client Owner', kind: 'short', req: 'No', allowed: T, def: 'The person on the client side responsible for this requirement.' },
+        { k: 'status', label: 'Status', kind: 'status', req: 'Yes', allowed: 'Draft, Internal review, Approved, Sent to client, Signed off', def: 'Where this requirement sits in its review and sign-off lifecycle.' },
+        { k: 'pain', label: 'Pain Point Map', kind: 'long', req: 'No', allowed: T, def: 'The specific problems or frustrations this requirement aims to address.' },
+        { k: 'impact', label: 'Impact of Pain Points', kind: 'long', req: 'No', allowed: T, def: 'The business consequences of leaving these pain points unresolved.' },
+        { k: 'goals', label: 'Goals & Success Metrics', kind: 'long', req: 'No', allowed: T, def: 'The desired outcomes and the measures used to judge success.' },
+        { k: 'champ', label: 'Priority for Champion', kind: 'prio', req: 'No', allowed: 'High, Medium, Low, Needs More Info', def: 'How important this requirement is to the internal sponsor driving the project.' },
+        { k: 'eb', label: 'Priority for EB', kind: 'prio', req: 'No', allowed: 'High, Medium, Low, Needs More Info', def: 'How important this requirement is to the economic buyer who approves spend.' },
+        { k: 'scopeIn', label: 'Scope In', kind: 'long', req: 'No', allowed: T, def: 'What is explicitly included in this requirement.' },
+        { k: 'scopeOut', label: 'Scope Out', kind: 'long', req: 'No', allowed: T, def: 'What is explicitly excluded from this requirement.' },
+        { k: 'personas', label: 'Personas / Users', kind: 'long', req: 'No', allowed: T, def: 'The user types or roles that interact with this requirement.' },
+        { k: 'workflow', label: 'High-Level Workflow', kind: 'long', req: 'No', allowed: T, def: 'A high-level description of how users move through the feature.' },
+        { k: 'integrations', label: 'Known Integrations', kind: 'long', req: 'No', allowed: T, def: 'External systems this requirement is expected to connect with.' },
+        { k: 'assumptions', label: 'Key Assumptions', kind: 'long', req: 'No', allowed: T, def: 'The assumptions this requirement depends on being true.' },
+        { k: 'risks', label: 'Top Risks', kind: 'long', req: 'No', allowed: T, def: 'The main risks that could threaten delivery or success.' },
+        { k: 'success', label: 'What is success?', kind: 'long', req: 'No', allowed: T, def: 'A plain statement of what a successful outcome looks like.' },
+        { k: 'next', label: 'Next Steps', kind: 'long', req: 'No', allowed: T, def: 'The immediate actions needed to move this requirement forward.' },
+        { k: 'notes', label: 'Additional Notes', kind: 'long', req: 'No', allowed: T, def: 'Any extra context or comments not captured elsewhere.' }
+      ],
+      status: [['draft', 'Draft'], ['internal_review', 'Internal review'], ['approved', 'Approved'], ['sent_to_client', 'Sent to client'], ['signed_off', 'Signed off']],
+      done: ['approved', 'sent_to_client', 'signed_off'],
+      prio: ['High', 'Medium', 'Low', 'Needs More Info']
+    };
+  }
+  drdStatusOf(r) { return r.status || (r.ok ? 'approved' : 'draft'); }
+  drdIdOf(r, i) { return r.drId || 'DR' + String(i + 1).padStart(4, '0'); }
+  drdNextId(list) { let n = 0; (list || []).forEach((r, i) => { const m = /(\d+)\s*$/.exec(this.drdIdOf(r, i)); if (m) n = Math.max(n, parseInt(m[1], 10)); }); return 'DR' + String(n + 1).padStart(4, '0'); }
+  drdSetStatus(dealId, i, v) { const done = this.drdSpec().done; this.updDeal(dealId, (z) => { const r = z.drd[i]; r.drId = this.drdIdOf(r, i); r.status = v; r.ok = done.indexOf(v) >= 0; return z; }); }
+  drdSetField(dealId, i, k, v) { this.updDeal(dealId, (z) => { const r = z.drd[i]; r.drId = this.drdIdOf(r, i); r[k] = v; return z; }); }
+  drdDownloads() {
+    if (!this._dlP) this._dlP = (window.claude && typeof window.claude.use === 'function') ? Promise.resolve(window.claude.use('downloads')).catch(() => null) : Promise.resolve(null);
+    return this._dlP;
+  }
+  async drdImportFile(dealId, e) {
+    const inp = e && e.target, file = inp && inp.files && inp.files[0];
+    if (!file) return;
+    try {
+      const XL = window.XLSX;
+      if (!XL) { this.flash('The spreadsheet reader is still loading. Try again in a moment.'); return; }
+      const isCsv = /\.csv$/i.test(file.name);
+      if (!isCsv && !/\.(xlsx|xls)$/i.test(file.name)) { this.flash('Choose an Excel (.xlsx, .xls) or CSV (.csv) file.'); return; }
+      const wb = isCsv ? XL.read(await file.text(), { type: 'string', raw: true }) : XL.read(await file.arrayBuffer(), { type: 'array' });
+      const names = wb.SheetNames || [];
+      const sheet = names.find((n) => /^\s*drd\s*$/i.test(n)) || names.find((n) => !/field\s*guide/i.test(n)) || names[0];
+      const rows = sheet ? XL.utils.sheet_to_json(wb.Sheets[sheet], { header: 1, defval: '', raw: false, blankrows: false }) : [];
+      this.setState({ drdImp: this.drdParse(dealId, file.name, rows), drdExp: false });
+    } catch (err) {
+      this.setState({ drdImp: { deal: dealId, file: file.name, error: 'This file could not be read. Save it as .xlsx or .csv and try again.', items: [], warnings: [], ignored: [] } });
+    } finally { try { inp.value = ''; } catch (e2) { /* ignore */ } }
+  }
+  drdParse(dealId, fileName, rows) {
+    const sp = this.drdSpec(), norm = (t) => String(t == null ? '' : t).toLowerCase().replace(/[^a-z0-9]/g, '');
+    const byName = {}; sp.fields.forEach((f) => { byName[norm(f.label)] = f.k; });
+    const head = (rows[0] || []).map((h) => String(h == null ? '' : h).trim());
+    const cols = [], ignored = [];
+    head.forEach((h, j) => { const k = byName[norm(h)]; if (k) { if (cols.every((c) => c.k !== k)) cols.push({ k, j }); } else if (h && norm(h) !== 'koshaid') ignored.push(h); });
+    const base = { deal: dealId, file: fileName, ignored, warnings: [], items: [], add: 0, upd: 0, skipped: 0, cols: cols.map((c) => c.k) };
+    if (!cols.some((c) => c.k === 'req')) return { ...base, error: 'No "DR Project" column found. The first row must hold the column names, as in an exported DRD.' };
+    const deal = this.state.data.deals.find((d) => d.id === dealId) || { drd: [] };
+    const have = {}; (deal.drd || []).forEach((r, i) => { have[this.drdIdOf(r, i).toUpperCase()] = i; });
+    const stMap = {}; sp.status.forEach(([v, l]) => { stMap[norm(v)] = v; stMap[norm(l)] = v; });
+    const seen = {};
+    rows.slice(1).forEach((row, n) => {
+      const line = n + 2, o = {};
+      cols.forEach((c) => { o[c.k] = String(row[c.j] == null ? '' : row[c.j]).trim(); });
+      if (!o.req) {
+        if (Object.keys(o).some((k) => k !== 'drId' && k !== 'status' && o[k])) base.warnings.push('Row ' + line + (o.drId ? ' (' + o.drId + ')' : '') + ' skipped: DR Project is empty.');
+        base.skipped++; return;
+      }
+      if (cols.some((c) => c.k === 'status')) {
+        const st = stMap[norm(o.status)];
+        if (!o.status) o.status = 'draft';
+        else if (!st) { base.warnings.push('Row ' + line + ': status "' + o.status + '" is not recognised, set to Draft.'); o.status = 'draft'; }
+        else o.status = st;
+      }
+      const key = String(o.drId || '').toUpperCase();
+      if (key && seen[key]) { base.warnings.push('Row ' + line + ' skipped: ' + o.drId + ' appears more than once in the file.'); base.skipped++; return; }
+      if (key) seen[key] = 1;
+      const at = key && have[key] !== undefined ? have[key] : -1;
+      base.items.push({ o, at }); if (at >= 0) { base.upd++; (base.updNames = base.updNames || []).push(this.drdIdOf(deal.drd[at], at) + ' (' + deal.drd[at].req + ')'); } else base.add++;
+    });
+    return base;
+  }
+  drdApplyImport() {
+    const im = this.state.drdImp; if (!im || im.error || !im.items.length) return;
+    const done = this.drdSpec().done, cols = im.cols || [];
+    this.updDeal(im.deal, (z) => {
+      z.drd = (z.drd || []).map((r, i) => ({ ...r, drId: this.drdIdOf(r, i), status: this.drdStatusOf(r) }));
+      im.items.forEach(({ o, at }) => {
+        if (at >= 0 && z.drd[at]) {
+          const r = z.drd[at]; cols.forEach((k) => { if (k !== 'drId') r[k] = o[k] === undefined ? '' : o[k]; }); r.ok = done.indexOf(r.status) >= 0;
+        } else {
+          const want = String(o.drId || '').toUpperCase(), taken = !want || z.drd.some((r) => String(r.drId).toUpperCase() === want);
+          const r = { ...o, drId: taken ? this.drdNextId(z.drd) : o.drId, status: o.status || 'draft' }; r.ok = done.indexOf(r.status) >= 0; z.drd.push(r);
+        }
+      });
+      return z;
+    }, 'DRD imported: ' + im.add + ' added, ' + im.upd + ' updated');
+    this.setState({ drdImp: null });
+  }
+  async drdExport(d, fmt) {
+    this.setState({ drdExp: false });
+    const XL = window.XLSX;
+    if (!XL) { this.flash('The spreadsheet writer is still loading. Try again in a moment.'); return; }
+    const sp = this.drdSpec(), lab = {}; sp.status.forEach(([v, l]) => { lab[v] = l; });
+    const head = sp.fields.map((f) => f.label);
+    const body = (d.drd || []).map((r, i) => sp.fields.map((f) => f.k === 'drId' ? this.drdIdOf(r, i) : f.k === 'status' ? (lab[this.drdStatusOf(r)] || 'Draft') : String(r[f.k] == null ? '' : r[f.k])));
+    const ws = XL.utils.aoa_to_sheet([head].concat(body));
+    ws['!cols'] = sp.fields.map((f) => ({ wch: f.k === 'drId' ? 9 : f.k === 'status' ? 16 : f.kind === 'long' ? 40 : 24 }));
+    const t = new Date(), ymd = t.getFullYear() + String(t.getMonth() + 1).padStart(2, '0') + String(t.getDate()).padStart(2, '0');
+    const base = (String(d.company || 'Deal').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'Deal') + '_DRD_' + ymd;
+    let filename, data;
+    if (fmt === 'csv') { filename = base + '.csv'; data = new Blob(['﻿' + XL.utils.sheet_to_csv(ws)], { type: 'text/csv' }); }
+    else {
+      const wb = XL.utils.book_new(); XL.utils.book_append_sheet(wb, ws, 'DRD');
+      const g = XL.utils.aoa_to_sheet([['Field', 'Required', 'Allowed values', 'Definition'], ['On import this sheet is ignored. Keep the DR ID to update an existing item; leave it blank to add a new one.', '', '', '']].concat(sp.fields.map((f) => [f.label, f.req, f.allowed, f.def])));
+      g['!cols'] = [{ wch: 26 }, { wch: 10 }, { wch: 44 }, { wch: 80 }];
+      XL.utils.book_append_sheet(wb, g, 'Field Guide');
+      filename = base + '.xlsx'; data = new Blob([XL.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    }
+    const dl = await this.drdDownloads();
+    if (dl) {
+      try { await dl.save({ filename, data }); return; }
+      catch (err) { const c = err && err.code; if (c === 'declined') return; if (c === 'rate_limited') { this.flash('A save is already waiting for you. Finish that one first.'); return; } }
+    }
+    try {
+      const url = URL.createObjectURL(data), a = document.createElement('a');
+      a.href = url; a.download = filename; a.style.display = 'none'; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000); this.flash(filename + ' downloaded');
+    } catch (e) { this.flash('Download is not available in this view.'); }
+  }
 
   updDeal(id, fn, msg) {
     this.setState((st) => ({ data: { ...st.data, deals: st.data.deals.map((d) => d.id === id ? fn(JSON.parse(JSON.stringify(d))) : d) } }));
@@ -564,7 +702,7 @@ export default class PartnerViewLogic extends DCLogic {
       forecast: Number(lead.value) || this.settingsOf(this.state.data).defaultValue || 0, contacts: [{ name: lead.contact, email: lead.email || '', phone: lead.phone || '' }],
       activities: [].concat(lead.notes ? [{ id: 'a-n' + Date.now(), type: 'Note', date: new Date().toISOString().slice(0, 10), title: 'Notes from the lead', details: lead.notes, by: lead.owner + ' (AE)' }] : [])
         .concat((lead.tasks || []).filter((t) => !t.done).map((t, i) => ({ id: 'a-t' + Date.now() + i, type: 'Next step', date: t.due || new Date().toISOString().slice(0, 10), title: t.title, details: 'Carried over from the lead', by: lead.owner + ' (AE)' }))),
-      files: (lead.files || []).slice()
+      files: (lead.files || []).slice(), team: (lead.team || []).filter((m) => m.name !== (lead.owner || 'Dilbag Singh')).map((m) => ({ name: m.name, role: m.role }))
     };
     raw.tasks = this.templateTasks(raw.owner);
     const deal = this.norm(raw);
@@ -676,6 +814,8 @@ export default class PartnerViewLogic extends DCLogic {
       green: { bg: '#E2F4E6', fg: '#1B6B35' }, amber: { bg: '#FDF0DC', fg: '#8A4B00' },
       violet: { bg: '#EEEAFE', fg: '#4B32B8' }, gray: { bg: '#EEEDF4', fg: '#4A4766' }
     };
+    const DSP = this.drdSpec();
+    const DST = { draft: P.gray, internal_review: P.amber, approved: P.green, sent_to_client: { bg: '#E3EEFB', fg: '#1F4E8C' }, signed_off: { bg: '#1B6B35', fg: '#FFFFFF' } };
     const DONE = '#1B7A3F';
     const B = (k) => k === 'primary' ? { bg: '#14112E', fg: '#FFFFFF', bd: '#14112E', cur: 'pointer' }
       : k === 'off' ? { bg: '#F0EEF6', fg: '#8C88A6', bd: '#E4E1F0', cur: 'not-allowed' }
@@ -784,17 +924,22 @@ export default class PartnerViewLogic extends DCLogic {
     ];
     const scenarios = scen.map((t, i) => ({ ...t, mark: t.done ? '✓' : String(i + 1), dotBg: t.done ? DONE : '#FFFFFF', dotBd: t.done ? DONE : '#B9AAF7', dotFg: t.done ? '#FFFFFF' : '#4B32B8', cta: t.done ? 'Open again' : 'Try it' }));
 
-    const section = { contact: 'contacts', settings: 'settings', home: 'home', leads: 'leads', lead: 'leads', deals: 'deals', deal: 'deals', projects: 'projects', project: 'projects', companies: 'companies', company: 'companies', contacts: 'contacts' }[s.screen];
+    const section = { contact: 'contacts', settings: 'settings', home: 'home', time: 'time', leads: 'leads', lead: 'leads', deals: 'deals', deal: 'deals', projects: 'projects', project: 'projects', companies: 'companies', company: 'companies', contacts: 'contacts' }[s.screen];
     const navCompanies = D.deals.map((dd) => dd.company).concat(D.leads.map((l) => l.company)).filter((v, i, a) => a.indexOf(v) === i).length;
     const navContacts = D.deals.reduce((acc, dd) => acc.concat((dd.contacts || []).map((c) => dd.company + '|' + c.name)), []).concat(D.leads.map((l) => l.company + '|' + l.contact)).filter((v, i, a) => a.indexOf(v) === i).length;
-    const nav = [['home', 'My work', queue.length], ['companies', 'Companies', navCompanies], ['contacts', 'Contacts', navContacts], ['leads', 'Leads', D.leads.length], ['deals', 'Deals', D.deals.length], ['projects', 'Projects', withProject.length]].filter((n0) => isAdmin || this.menuOn(SET, meU.short, n0[0])).concat(isAdmin || this.menuOn(SET, meU.short, 'settings') || s.screen === 'settings' ? [['settings', 'Settings', '']] : []).map(([k, label, count]) => ({
-      label, count: String(count), go: () => this.setState({ screen: k }), current: section === k ? 'page' : 'false',
+    const nav = [['home', 'My work', queue.length], ['time', 'Log time', ''], ['companies', 'Companies', navCompanies], ['contacts', 'Contacts', navContacts], ['leads', 'Leads', D.leads.length], ['deals', 'Deals', D.deals.length], ['projects', 'Projects', withProject.length]].filter((n0) => n0[0] === 'time' ? (isAdmin || cLog) : (isAdmin || this.menuOn(SET, meU.short, n0[0]))).concat(isAdmin || this.menuOn(SET, meU.short, 'settings') || s.screen === 'settings' ? [['settings', 'Settings', '']] : []).map(([k, label, count]) => ({
+      key: k, label, count: String(count), go: () => this.setState({ screen: k }), current: section === k ? 'page' : 'false',
       bg: section === k ? '#ECE8FD' : 'transparent', fg: '#14112E', fw: section === k ? '650' : '500'
     }));
 
     const statusPill = { New: P.gray, MQL: P.amber, SQL: P.violet, Opportunity: { bg: '#E3EEFB', fg: '#1F4E8C' }, 'Closed Won': P.green, 'Closed Lost': LOSTP };
     const leads = D.leads.map((l) => ({ ...l, code: leadCode(l), valueText: Number(l.value) ? money(Number(l.value)) : '—', ownerText: l.owner || 'Unassigned', pill: statusPill[l.status] || P.gray, open: () => this.openLead(l.id) }));
     const lead = D.leads.find((l) => l.id === s.leadId);
+    const lMe = s.me || 'Erick Razo';
+    const lTeamOn = !!lead && !lead.dealId && ((this.canDo(s, 'leads', 'e') && (this.scopeOf(s, 'leads', 'es') !== 'own' || lead.owner === lMe)) || lead.owner === lMe || (lead.team || []).some((m) => m.name === lMe));
+    const leadTeam = lead ? [{ name: lead.owner || 'No owner yet', role: 'Account executive', sub: 'Owner · added automatically', canRemove: false, remove: noop }]
+      .concat((lead.team || []).map((m, i) => ({ name: m.name, role: m.role, sub: '', canRemove: lTeamOn,
+        remove: lTeamOn ? () => { this.updLead(lead.id, (l) => { l.team = (l.team || []).filter((_, j) => j !== i); return l; }, false); this.flash(m.name + ' removed from the lead team'); } : noop }))) : [];
     const sel = (on) => on ? { bg: '#14112E', fg: '#FFFFFF', bd: '#14112E' } : { bg: '#FFFFFF', fg: '#14112E', bd: '#CFCAE3' };
     const leadRule = SET.lead[lead && lead.rep === 'yes' ? 'rep' : 'direct'] || { items: [], minYes: 0 };
     const REP_ITEMS = lead ? leadRule.items.map((it) => [it.key, it.label]) : [];
@@ -837,6 +982,9 @@ export default class PartnerViewLogic extends DCLogic {
         this.updLead(lead.id, (l) => { l.files = (l.files || []).concat([{ id: 'f' + Date.now(), kind, name: nm, url: kind === 'link' ? url : '', size: kind === 'file' ? f.fileSize || 0 : 0, category: f.category || 'Proposal', date: new Date().toISOString().slice(0, 10), by: meTag }]); return l; });
         this.flash(nm + ' added'); this.setState({ fileForm: { kind, url: '', name: '', category: f.category || 'Proposal', fileName: '', fileSize: 0 } }); } : noop };
     const lv = lead ? {
+      team: leadTeam.map((m) => ({ ...m, initials: initials(m.name), hasSub: !!m.sub, removeA: 'Remove ' + m.name + ' from the lead team' })), teamCount: String(leadTeam.length),
+      addMemberOff: !lTeamOn, addMemberB: B(lTeamOn ? 'secondary' : 'off'), addMember: lTeamOn ? () => this.openMember('lead') : noop,
+      teamNote: lead.dealId ? 'Moved to the deal team when the lead was converted.' : 'Name and role only. The owner is added automatically. The team moves to the deal when the lead converts.',
       ...chatBtn({ type: 'lead', id: lead.id }, lead.company),
       contact: lead.contact, company: lead.company, owner: lead.owner, status: lead.status, pill: statusPill[lead.status] || P.gray, pain: lead.pain, code: leadCode(lead),
       ruleText: (!repFields.length ? 'No questions on this path' : repNeed === 0 ? 'No Yes answers needed' : repNeed === repFields.length ? 'All ' + repFields.length + ' need a Yes' : repNeed + ' of ' + repFields.length + ' need a Yes') + ' · set by an admin',
@@ -944,7 +1092,7 @@ export default class PartnerViewLogic extends DCLogic {
       ...(lEdit ? { first: lf.first || '', last: lf.last || '', email: lf.email || '', phone: lf.phone || '', source: lf.source || '', ownerSel: lf.owner || '', industry: lf.industry || '', value: lf.value || '',
         setFirst: LE('first'), setLast: LE('last'), setEmail: LE('email'), setPhone: LE('phone'), setSource: LE('source'), setOwner: LE('owner'), setIndustry: LE('industry'),
         setValue: (e) => { const n = parseInt(String(e.target.value).replace(/[^0-9]/g, ''), 10); this.setState((st) => ({ leadForm: { ...(st.leadForm || {}), value: n ? n.toLocaleString('en-US') : '' } })); } } : {})
-    } : { fields: [], repFields: [], needs2: [], prodMs: { opts: [] }, svcMs: { opts: [] }, prodChips: [], svcChips: [], tasks: [], sourceOpts: [], ownerOpts: [], hint: {}, taskB: B('off'), openCompany: noop, convert: noop, repYes: noop, repNo: noop, yB: sel(false), nB: sel(false), convB: B('off'), convertOff: true };
+    } : { team: [], addMember: noop, addMemberB: B('off'), addMemberOff: true, fields: [], repFields: [], needs2: [], prodMs: { opts: [] }, svcMs: { opts: [] }, prodChips: [], svcChips: [], tasks: [], sourceOpts: [], ownerOpts: [], hint: {}, taskB: B('off'), openCompany: noop, convert: noop, repYes: noop, repNo: noop, yB: sel(false), nB: sel(false), convB: B('off'), convertOff: true };
 
     const chipFor = (x) => {
       if (x.d.lost) return { chip: 'Lost · ' + x.d.lost.reason.toLowerCase(), pill: LOSTP };
@@ -965,7 +1113,7 @@ export default class PartnerViewLogic extends DCLogic {
     let dealNames = [];
     let af = { off: true, b: B('off'), save: noop }, ff = { off: true, b: B('off'), save: noop, isLink: true, isFile: false };
     let qv = { nq: { on: false, opts: [], b: {} }, breakdown: [], termOpts: [], billOpts: [], vendorOpts: [], list: [], lines: [], lic: [], summary: [], none: true, hasSel: false, create: noop, createOff: true, createB: B('off'), send: noop, accept: noop, revise: noop, addLine: noop, addLic: noop, acceptB: B('off'), pill: P.gray };
-    let dv = { dt: { taskRows: [], taskStatusOpts: [], taskOwnerOpts: [], taskB: B('off'), addTask: noop }, dtm: { b: B('off'), save: noop }, chat: { posts: [], b: B('off') }, pc: { chips: [], opts: [] }, fcatOpts: [], contractRows: [], mix: { lines: [], tiles: [], foot: [] }, kpisA: [], kpisB: [], stages: [], tabs: [], steps: [], drd: [], lines: [], summary: [], team: [], contacts: [], companyFields: [], svcLines: [], licLines: [], champPick: [], med: [], qSections: [], stakeholders: [],
+    let dv = { dx: { canImport: false, show: false, warns: [], pick: noop, toggleMenu: noop, xlsx: noop, csv: noop, apply: noop, cancel: noop }, dn: { can: false, empty: false, b: B('off'), off: true, add: noop, req: '', pain: '', champ: '', eb: '' }, dt: { taskRows: [], taskStatusOpts: [], taskOwnerOpts: [], taskB: B('off'), addTask: noop }, dtm: { b: B('off'), save: noop }, chat: { posts: [], b: B('off') }, pc: { chips: [], opts: [] }, fcatOpts: [], contractRows: [], mix: { lines: [], tiles: [], foot: [] }, kpisA: [], kpisB: [], stages: [], tabs: [], steps: [], drd: [], lines: [], summary: [], team: [], contacts: [], companyFields: [], svcLines: [], licLines: [], champPick: [], med: [], qSections: [], stakeholders: [],
       accept: noop, approveAll: noop, openClose: noop, confirmClose: noop, create: noop, openProject: noop, createQuote: noop, goQuote: noop, addMember: noop, addStake: noop, addContact: noop, openCompany: noop,
       setClose: noop, setNext: noop, setForecast: noop, setBudget: noop, setCritDate: noop, setCritLabel: noop, setChampNote: noop,
       acceptB: B('off'), approveB: B('off'), closeB: B('off'), createQB: B('off'), addMemberB: B('off'), qPill: P.gray, stagePill: P.gray, critPill: P.gray };
@@ -1222,7 +1370,10 @@ export default class PartnerViewLogic extends DCLogic {
             setTaskDue: (e) => { const v = e.target.value; this.setState((st) => ({ dealTask: { ...(st.dealTask || {}), due: v } })); },
             taskOff: !ntOk, taskB: B(ntOk ? 'secondary' : 'off'),
             addTask: ntOk ? () => { const tt = this.state.dealTask || {}; G(cTask, 'create tasks')((z) => { z.tasks = (z.tasks || []).concat([{ id: 'dt' + Date.now(), title: String(tt.title).trim(), due: tt.due || '', status: LST[0].label, done: false }]); return z; }, 'Task added'); this.setState({ dealTask: {} }); } : noop },
-          dtm: { sub: tsk ? tsk.title + ' · ' + d.company : '', who: ME, date: f0.date || '', hours: f0.hours || '', note: f0.note || '',
+          dtm: { sub: tsk ? tsk.title + ' · ' + d.company : d.company + ' – ' + d.name, who: ME, pickOn: !!f0.pick, task: f0.task || '', setTask: setF('task'),
+            taskOpts: [{ v: '', label: 'Choose a task or activity' }].concat((d.tasks || []).filter((t) => t.owner === ME).map((t) => ({ v: t.id, label: 'Task · ' + t.title + (t.done ? ' (done)' : '') })))
+              .concat((d.activities || []).slice().sort((p1, p2) => String(p2.date).localeCompare(String(p1.date))).map((a) => ({ v: a.id, label: (a.type || 'Activity') + ' · ' + a.title + (a.date ? ' · ' + fmtDate(a.date) : '') }))),
+            pickNote: 'Only tasks assigned to you are listed. Anyone on the deal can log on an activity.', date: f0.date || '', hours: f0.hours || '', note: f0.note || '',
             already: tsk ? 'Logged on this ' + (tskA ? 'activity' : 'task') + ' so far: ' + fmtH(hrsOf(tsk.id)) : '',
             setDate: setF('date'), setHours: setF('hours'), setNote: setF('note'), off: !fOk, b: B(fOk ? 'primary' : 'off'),
             save: fOk ? () => { const f = this.state.dtimeForm || {}, hh = Number(f.hours) || 0;
@@ -1424,13 +1575,36 @@ export default class PartnerViewLogic extends DCLogic {
           mark: st.done ? '✓' : String(i + 1), cBg: st.done ? DONE : '#FFFFFF', cFg: st.done ? '#FFFFFF' : '#4A4766', cBd: st.done ? DONE : '#CFCAE3'
         })),
         drd: d.drd.map((r, i) => ({
-          ...r, id: id + '-drd-' + i, locked: locked || !cDrd, status: r.ok ? 'Approved' : 'Draft', pill: r.ok ? P.green : P.gray,
+          ...r, id: id + '-drd-' + i, drId: this.drdIdOf(r, i), locked: locked || !cDrd, status: this.drdStatusOf(r), pill: DST[this.drdStatusOf(r)] || P.gray,
+          stOpts: DSP.status.map(([v, l]) => ({ v, label: l })), statusA: 'Status of ' + this.drdIdOf(r, i) + ', ' + r.req,
+          setStatus: locked || !cDrd ? noop : (e) => this.drdSetStatus(id, i, e.target.value),
           open: () => this.setState({ drdOpen: String(i), taskOpen: '' }), openA: 'Open DRD item: ' + r.req, approveA: 'Approve: ' + r.req,
           ...(() => { const cb = chatBtn({ type: 'drd', deal: id, id: 'drd-' + i }, r.req); return { hasChat: !!cb.chatN, chatN: cb.chatN, chatA: cb.chatA }; })(),
-          toggle: () => this.updDeal(id, (z) => { z.drd[i].ok = !z.drd[i].ok; return z; })
         })),
+        dn: (() => {
+          const nd = s.drdNew || {}, can = !locked && cDrd, ok = can && !!String(nd.req || '').trim();
+          const setF = (k) => (e) => { const v = e.target.value; this.setState((st) => ({ drdNew: { ...(st.drdNew || {}), [k]: v } })); };
+          return { can, empty: !d.drd.length, emptyText: can ? 'No DRD items yet. Add the first requirement below.' : 'No DRD items yet.',
+            req: nd.req || '', pain: nd.pain || '', champ: nd.champ || '', eb: nd.eb || '',
+            setReq: setF('req'), setPain: setF('pain'), setChamp: setF('champ'), setEb: setF('eb'),
+            off: !ok, b: B(ok ? 'secondary' : 'off'),
+            add: ok ? () => { const n0 = this.state.drdNew || {}; this.updDeal(id, (z) => { z.drd = (z.drd || []).concat([{ drId: this.drdNextId(z.drd || []), req: String(n0.req).trim(), pain: String(n0.pain || '').trim(), champ: n0.champ || '', eb: n0.eb || '', status: 'draft', ok: false }]); return z; }, 'DRD item added as Draft'); this.setState({ drdNew: {} }); } : noop };
+        })(),
+        dx: (() => {
+          const im = s.drdImp && s.drdImp.deal === id ? s.drdImp : null, can = !locked && cDrd, ok = !!(im && !im.error), n = ok ? im.add + im.upd : 0, w = im ? (im.warnings || []) : [];
+          return { canImport: can, pick: can ? (e) => { this.drdImportFile(id, e); } : noop,
+            menuOpen: !!s.drdExp, toggleMenu: () => this.setState((st) => ({ drdExp: !st.drdExp })),
+            xlsx: () => this.drdExport(d, 'xlsx'), csv: () => this.drdExport(d, 'csv'),
+            show: !!im, isErr: !!(im && im.error), ok, err: im ? im.error || '' : '', file: im ? im.file : '',
+            summary: ok ? [im.add + (im.add === 1 ? ' new item' : ' new items'), im.upd + (im.upd === 1 ? ' update' : ' updates')].concat(im.skipped ? [im.skipped + (im.skipped === 1 ? ' row skipped' : ' rows skipped')] : []).join(' · ') : '',
+            hasUpdNote: !!(ok && im.upd), updNote: 'Matched by DR ID, the file replaces these items\' values, blank cells included: ' + (ok && im.updNames ? im.updNames.slice(0, 8).join(', ') + (im.updNames.length > 8 ? ' and ' + (im.updNames.length - 8) + ' more' : '') : '') + '.',
+            warns: w.slice(0, 6).map((t) => ({ t })), hasWarns: !!w.length, hasMore: w.length > 6, moreWarns: 'and ' + Math.max(0, w.length - 6) + ' more',
+            hasIgnored: !!(im && (im.ignored || []).length), ignored: im && (im.ignored || []).length ? 'Not DRD fields, ignored: ' + im.ignored.join(', ') : '',
+            hasApply: ok && n > 0, applyLabel: 'Import ' + n + (n === 1 ? ' item' : ' items'), noRows: ok && n === 0,
+            apply: () => this.drdApplyImport(), cancel: () => this.setState({ drdImp: null }) };
+        })(),
         approveAllOff: x.drdDone || locked || !cDrd, approveB: B(x.drdDone || locked || !cDrd ? 'off' : 'secondary'),
-        approveAll: x.drdDone || locked || !cDrd ? noop : () => this.updDeal(id, (z) => { z.drd.forEach((r) => { r.ok = true; }); return z; }, 'All DRD items approved'),
+        approveAll: x.drdDone || locked || !cDrd ? noop : () => this.updDeal(id, (z) => { z.drd.forEach((r, i) => { const st = this.drdStatusOf(r); r.drId = this.drdIdOf(r, i); r.status = DSP.done.indexOf(st) >= 0 ? st : 'approved'; r.ok = true; }); return z; }, 'All DRD items approved'),
         qStatus: d.aq ? d.aq.status : 'No quote', qPill: d.quoteAccepted ? P.green : d.aq && d.aq.status === 'Sent' ? P.amber : P.gray,
         showClose: !locked && cStage, isLost: !!d.lost, canReopen: !!d.lost && cStage,
         stageHint: !cStage ? '' : locked ? (d.lost ? 'Reopen the deal to change its stage.' : 'Closed Won deals are locked.') : 'Click a stage to move the deal.',
@@ -1997,6 +2171,85 @@ export default class PartnerViewLogic extends DCLogic {
       };
     }
 
+    // Central Log time page. View 1: one table of the projects and deals assigned to me, with search, Log time (the existing popups) and Open. View 2: logged hours with a date range; admins see everyone and can filter by user.
+    const tl = (() => {
+      const tdy = new Date().toISOString().slice(0, 10);
+      const wk0 = (() => { const t = new Date(); t.setDate(t.getDate() - ((t.getDay() + 6) % 7)); return t.toISOString().slice(0, 10); })();
+      const nm = (v) => { const mm = /^(.*?)\s*\(([^)]+)\)\s*$/.exec(String(v || '')); return mm ? mm[1] : String(v || ''); };
+      const hN = (e) => Number(e.hours) || 0, fH = (h) => (Math.round(h * 100) / 100) + ' h', fHd = (h) => h ? fH(h) : '—';
+      const fD = (v) => { if (!v) return ''; const t = new Date(v + 'T00:00:00'); return isNaN(t) ? v : t.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); };
+      const pLock = (p) => p.lifecycle === 'closed' ? 'Project closed' : p.lifecycle === 'notStarted' ? 'Not started yet' : !p.dates.start || p.dates.start > tdy ? 'Opens on the start date' : '';
+      const pLockMsg = (p) => p.lifecycle === 'closed' ? 'This project is closed. It is view only.' : p.lifecycle === 'notStarted' ? 'Start the project before logging time.' : 'Time can be logged from the start date.';
+      const KP = { project: { bg: '#EEEAFE', fg: '#4B32B8', label: 'Project' }, deal: { bg: '#E3EEFB', fg: '#1F4E8C', label: 'Deal' } };
+      const SEG = (cur, k) => ({ sel: cur === k ? 'true' : 'false', bg: cur === k ? '#14112E' : 'transparent', fg: cur === k ? '#FFFFFF' : '#14112E' });
+      const view = s.tlView === 'hours' ? 'hours' : 'list';
+      // Every time entry, from deals (tasks and activities) and projects (phases and tasks).
+      const ents = [];
+      (s.data.deals || []).forEach((d) => {
+        (d.timelog || []).forEach((e) => { const t = (d.tasks || []).find((u) => u.id === e.task), a = t ? null : (d.activities || []).find((u) => u.id === e.task);
+          ents.push({ id: e.id, date: e.date || '', hours: hN(e), kind: 'deal', dealId: d.id, code: dealCode(d), rec: d.company + ' – ' + d.name, on: t ? 'Task' : a ? 'Activity' : '—', what: t ? t.title : a ? a.title : 'Not linked', sub: a ? (a.type || '') : '', note: e.note || '', user: nm(e.by) || '—' }); });
+        if (d.project) { const p = this.projectFull(d); p.timelog.forEach((e) => { const t = p.tasks.find((u) => u.id === e.task), m = p.milestones.find((u) => u.id === (e.ms || (t ? t.ms : '')));
+          ents.push({ id: e.id, date: e.date || '', hours: hN(e), kind: 'project', dealId: d.id, code: p.id, rec: d.company + ' – ' + d.name, on: t ? 'Task' : m ? 'Phase' : '—', what: t ? t.name : m ? m.name : 'Not linked', sub: t && m ? m.name : '', note: e.note || '', user: nm(e.by) || '—' }); }); }
+      });
+      const mineE = ents.filter((e) => e.user === ME);
+      const wkH = mineE.filter((e) => e.date >= wk0 && e.date <= tdy).reduce((a, e) => a + e.hours, 0), tdH = mineE.filter((e) => e.date === tdy).reduce((a, e) => a + e.hours, 0);
+      // View 1: projects and deals assigned to me.
+      const rows0 = [];
+      D.deals.forEach((d) => {
+        const p = d.project ? this.projectFull(d) : null;
+        if (p && p.lifecycle !== 'closed' && p.team.some((m) => m.name === ME)) rows0.push({ kind: 'project', d, p, code: p.id });
+        if (!d.closed && !d.lost && (onDeal0(d) || (d.tasks || []).some((t) => t.owner === ME))) rows0.push({ kind: 'deal', d, code: dealCode(d) });
+      });
+      const q = String(s.tlQ || '').trim().toLowerCase(), ty = s.tlType || '';
+      const rows = rows0.filter((r) => (!ty || r.kind === ty) && (!q || [r.d.company, r.d.name, r.code].join(' ').toLowerCase().indexOf(q) >= 0)).map((r) => {
+        const d = r.d, mine = mineE.filter((e) => e.kind === r.kind && e.dealId === d.id).reduce((a, e) => a + e.hours, 0);
+        let status = '', stFg = '#2E2A4D', lk = !cLog ? 'Your role can\'t log time.' : '', log = noop;
+        if (r.kind === 'project') {
+          const L = pLock(r.p), cm = r.p.milestones.find((m) => !m.done) || r.p.milestones[0] || null;
+          status = L || (cm ? 'Active · ' + cm.name : 'Active'); stFg = L ? '#8A4B00' : '#2E2A4D'; if (!lk && L) lk = pLockMsg(r.p);
+          log = () => this.setState({ dealId: d.id, taskOpen: '', modal: 'time', timeForm: { date: tdy, hours: '', ms: cm ? cm.id : '', task: '', role: ME, note: '', svc: '' } });
+        } else {
+          status = STAGES[((all.find((y) => y.d.id === d.id) || {}).stage)] || 'Open deal';
+          log = () => this.setState({ dealId: d.id, taskOpen: '', modal: 'dtime', dtimeForm: { task: '', date: tdy, hours: '', note: '', pick: true } });
+        }
+        const can = !lk;
+        return { kindLabel: KP[r.kind].label, kindBg: KP[r.kind].bg, kindFg: KP[r.kind].fg, title: d.company + ' – ' + d.name, code: r.code, status, stFg, mine: fHd(mine),
+          logOff: !can, logTip: can ? 'Log time on ' + d.company + ' – ' + d.name : lk, logA: (can ? 'Log time on ' : 'Can\'t log time on ') + d.company + ' – ' + d.name,
+          logBd: can ? '#14112E' : '#E4E1F0', logBg: can ? '#14112E' : '#F0EEF6', logFg: can ? '#FFFFFF' : '#8C88A6', logCur: can ? 'pointer' : 'not-allowed', log: can ? log : () => this.flash(lk),
+          openLabel: r.kind === 'project' ? 'Open project' : 'Open deal', openA: (r.kind === 'project' ? 'Open project ' : 'Open deal ') + d.company + ' – ' + d.name,
+          open: () => r.kind === 'project' ? this.openProject(d.id) : this.openDeal(d.id, 'tasks') };
+      });
+      const nP = rows0.filter((r) => r.kind === 'project').length, nD = rows0.length - nP;
+      // View 2: logged hours.
+      const from = s.tlFrom || '', to = s.tlTo || '', hTy = s.tlHType || '', usr = isAdmin ? (s.tlUser || '') : ME;
+      const pool = isAdmin ? ents : mineE;
+      const users = pool.map((e) => e.user).filter((v, i, a) => v && v !== '—' && a.indexOf(v) === i).sort();
+      const hrs = pool.filter((e) => (!usr || e.user === usr) && (!hTy || e.kind === hTy) && (!from || e.date >= from) && (!to || e.date <= to))
+        .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)));
+      const hTot = hrs.reduce((a, e) => a + e.hours, 0), nShow = s.tlMore ? hrs.length : Math.min(hrs.length, 25);
+      const hFiltered = !!(from || to || hTy || (isAdmin && usr));
+      const setS = (k) => (e) => { const v = e.target.value; this.setState({ [k]: v, tlMore: false }); };
+      return {
+        isList: view === 'list', isHours: view === 'hours',
+        weekShort: wkH ? fH(wkH) : '',
+        stats: [{ k: 'Today', v: fH(tdH) }, { k: 'This week', v: fH(wkH) }],
+        viewSeg: [['list', 'Projects and deals'], ['hours', 'Logged hours']].map(([k, l]) => ({ label: l, ...SEG(view, k), go: () => this.setState({ tlView: k }) })),
+        q: s.tlQ || '', setQ: (e) => { const v = e.target.value; this.setState({ tlQ: v }); }, type: ty, setType: setS('tlType'),
+        typeOpts: [{ v: '', label: 'All types' }, { v: 'project', label: 'Projects (' + nP + ')' }, { v: 'deal', label: 'Deals (' + nD + ')' }],
+        rows, none: !rows0.length, noMatch: !!rows0.length && !rows.length, count: rows.length === rows0.length ? rows0.length + ' assigned to you' : rows.length + ' of ' + rows0.length + ' shown',
+        from, to, setFrom: setS('tlFrom'), setTo: setS('tlTo'), hType: hTy, setHType: setS('tlHType'),
+        hTypeOpts: [{ v: '', label: 'All types' }, { v: 'project', label: 'Projects' }, { v: 'deal', label: 'Deals' }],
+        showUser: isAdmin, user: usr, setUser: setS('tlUser'), userOpts: [{ v: '', label: 'Everyone' }].concat(users.map((u) => ({ v: u, label: u }))),
+        hFiltered, clear: () => this.setState({ tlFrom: '', tlTo: '', tlHType: '', tlUser: '', tlMore: false }),
+        scope: isAdmin ? (usr ? 'Hours logged by ' + usr : 'Hours logged by everyone') : 'Hours you logged',
+        hrs: hrs.slice(0, nShow).map((e) => ({ ...e, dateL: fD(e.date), hoursL: fH(e.hours), kindLabel: KP[e.kind].label, kindBg: KP[e.kind].bg, kindFg: KP[e.kind].fg, hasSub: !!e.sub, noteL: e.note || '—', noteFg: e.note ? '#4A4766' : '#8C88A6' })),
+        noHrs: !hrs.length, hrsEmpty: pool.length ? 'No hours match these filters.' : (isAdmin ? 'No time has been logged yet.' : 'You have not logged any time yet.'),
+        hTotal: fH(hTot), hCount: hrs.length + (hrs.length === 1 ? ' entry' : ' entries'),
+        hasMore: hrs.length > 25, moreLabel: s.tlMore ? 'Show fewer' : 'Show all ' + hrs.length, toggleMore: () => this.setState((st) => ({ tlMore: !st.tlMore }))
+      };
+    })();
+    nav.forEach((n0) => { if (n0.key === 'time') n0.count = tl.weekShort; });
+
     const setForm = (form, k) => (e) => { const v = e.target.value; this.setState((st) => ({ [form]: { ...st[form], [k]: v } })); };
     const sf = s.seForm;
     const se = x ? {
@@ -2025,8 +2278,8 @@ export default class PartnerViewLogic extends DCLogic {
     } : { options: [], confirm: noop, off: true, b: B('off') };
 
     const mf = s.memberForm;
-    const mctx = mf.ctx === 'project' ? 'project' : 'deal';
-    const taken = mctx === 'project' ? (pv.teamRaw || []).filter((m) => m.role === mf.role).map((m) => m.name) : dealNames;
+    const mctx = mf.ctx === 'project' ? 'project' : mf.ctx === 'lead' ? 'lead' : 'deal';
+    const taken = mctx === 'project' ? (pv.teamRaw || []).filter((m) => m.role === mf.role).map((m) => m.name) : mctx === 'lead' ? leadTeam.map((m) => m.name) : dealNames;
     const mq = mf.q.trim().toLowerCase();
     const mOpts = this.PEOPLE.filter((p) => !(mctx === 'deal' && p.role === 'Solutions engineer'))
       .filter((p) => !mq || (p.name + ' ' + p.role).toLowerCase().indexOf(mq) >= 0)
@@ -2039,15 +2292,16 @@ export default class PartnerViewLogic extends DCLogic {
         };
       });
     const mm = {
-      title: mctx === 'project' ? (mf.fixed ? 'Assign ' + mf.role : 'Add to project team') : 'Add to deal team',
-      sub: (x ? x.d.company + ' · ' : '') + 'Pick a person and their role on this ' + mctx + '.',
+      title: mctx === 'project' ? (mf.fixed ? 'Assign ' + mf.role : 'Add to project team') : mctx === 'lead' ? 'Add to lead team' : 'Add to deal team',
+      sub: (mctx === 'lead' ? (lead ? lead.company + ' · ' : '') : x ? x.d.company + ' · ' : '') + 'Pick a person and their role on this ' + mctx + '.',
       showSeHint: mctx === 'deal' && !!x && !x.d.closed, toSe: x ? () => this.openSe(x.d.id) : noop,
       q: mf.q, options: mOpts, empty: mOpts.length === 0, role: mf.role, ctxLabel: mctx,
       off: !mf.pick, b: B(mf.pick ? 'primary' : 'off'), cta: mf.pick ? 'Add ' + mf.pick : 'Pick a person',
-      confirm: mf.pick && x ? () => {
+      confirm: mf.pick && (mctx === 'lead' ? lead : x) ? () => {
         const f = this.state.memberForm;
         const msg = f.pick + ' added to the ' + mctx + ' team as ' + f.role.toLowerCase() + '. The team is notified.';
-        if (mctx === 'project') this.updDeal(x.d.id, (z) => { const p = this.projectFull(z); p.team = p.team.filter((m) => f.role === 'Support SA' ? !(m.role === f.role && m.name === f.pick) : m.role !== f.role).concat([{ name: f.pick, role: f.role }]); z.project = p; return z; }, msg);
+        if (mctx === 'lead') { this.updLead(lead.id, (l) => { l.team = (l.team || []).concat([{ name: f.pick, role: f.role }]); return l; }, false); this.flash(msg); }
+        else if (mctx === 'project') this.updDeal(x.d.id, (z) => { const p = this.projectFull(z); p.team = p.team.filter((m) => f.role === 'Support SA' ? !(m.role === f.role && m.name === f.pick) : m.role !== f.role).concat([{ name: f.pick, role: f.role }]); z.project = p; return z; }, msg);
         else this.updDeal(x.d.id, (z) => { z.team = (z.team || []).concat([{ name: f.pick, role: f.role }]); return z; }, msg);
         this.setState({ modal: '' });
       } : noop
@@ -2706,6 +2960,7 @@ export default class PartnerViewLogic extends DCLogic {
     if (!cLeadsMenu && (screen === 'leads' || screen === 'lead')) screen = 'home';
     if (screen === 'deal' && !x) screen = 'deals';
     if (screen === 'project' && !px) screen = 'projects';
+    if (screen === 'time' && !isAdmin && !cLog) screen = 'home';
     if (!isAdmin) { const sk = { company: 'companies', contact: 'contacts', deal: 'deals', project: 'projects', lead: 'leads' }[screen] || screen; if (['home', 'companies', 'contacts', 'leads', 'deals', 'projects'].indexOf(sk) >= 0 && sk !== 'home' && !this.menuOn(SET, meU.short, sk)) screen = 'home'; }
 
     const tdL = screen === 'lead' && lead && s.taskOpen ? (lv.taskRows || []).find((t) => t.id === s.taskOpen) : null;
@@ -2713,13 +2968,16 @@ export default class PartnerViewLogic extends DCLogic {
       if (screen !== 'deal' || !x || s.drdOpen === undefined || s.drdOpen === '' || s.drdOpen === null) return null;
       const i = parseInt(s.drdOpen, 10), r = (x.d.drd || [])[i]; if (!r) return null;
       const id = x.d.id, locked = !!x.d.closed || !cDrd;
-      const ok = !!r.ok;
-      return { isTask: false, isDrd: true, isProj: false, kind: 'DRD item · ' + x.d.company, closeA: 'Close DRD item', nameLabel: 'Requirement', postA: 'Write a post on this DRD item',
-        name: r.req, setName: locked ? noop : (e) => { const v = e.target.value; this.updDeal(id, (z) => { z.drd[i].req = v; return z; }); },
-        status: ok ? 'Approved' : 'Draft', statusLabel: 'DRD status', statusBg: ok ? P.green.bg : P.gray.bg, statusFg: ok ? P.green.fg : P.gray.fg,
-        statusOpts: [{ v: 'Draft', label: 'Draft' }, { v: 'Approved', label: 'Approved' }],
-        setStatus: locked ? noop : (e) => { const v = e.target.value === 'Approved'; this.updDeal(id, (z) => { z.drd[i].ok = v; return z; }); },
-        drdRows: [{ k: 'Pain point', v: r.pain || 'Not set' }, { k: 'Champion priority', v: r.champ || 'Not set' }, { k: 'Economic buyer priority', v: r.eb || 'Not set' }],
+      const st = this.drdStatusOf(r), sc = DST[st] || P.gray;
+      const setF = (k) => locked ? noop : (e) => { const v = e.target.value; this.drdSetField(id, i, k, v); };
+      const prioOpts = (cur) => [''].concat(DSP.prio).concat(cur && DSP.prio.indexOf(cur) < 0 ? [cur] : []).map((v) => ({ v, label: v || 'Not set' }));
+      return { isTask: false, isDrd: true, isProj: false, kind: 'DRD item · ' + this.drdIdOf(r, i) + ' · ' + x.d.company, closeA: 'Close DRD item', nameLabel: 'DR Project', postA: 'Write a post on this DRD item',
+        name: r.req, setName: setF('req'),
+        status: st, statusLabel: 'Status', statusBg: sc.bg, statusFg: sc.fg,
+        statusOpts: DSP.status.map(([v, l]) => ({ v, label: l })),
+        setStatus: locked ? noop : (e) => this.drdSetStatus(id, i, e.target.value),
+        drdFields: DSP.fields.filter((f) => ['drId', 'req', 'status'].indexOf(f.k) < 0).map((f) => ({ id: 'td-drd-' + f.k, label: f.label, val: r[f.k] || '', set: setF(f.k), locked,
+          isPrio: f.kind === 'prio', isShort: f.kind === 'short', isLong: f.kind === 'long', opts: f.kind === 'prio' ? prioOpts(r[f.k] || '') : [] })),
         reqItems: [], ownerOpts: [], on: { type: 'drd', deal: id, id: 'drd-' + i },
         close: () => this.setState({ drdOpen: '' }), del: noop };
     })();
@@ -2734,7 +2992,11 @@ export default class PartnerViewLogic extends DCLogic {
         name: tdA.title, setName: tdA.setTitle, status: tdA.type, statusLabel: 'Activity type', statusBg: tdA.pill.bg, statusFg: tdA.pill.fg, setStatus: tdA.setType,
         statusOpts: ['Meeting', 'Call', 'Email', 'Note', 'Next step'].map((v) => ({ v, label: v })), ownerOpts: [], reqItems: [], on: { type: 'dact', id: tdA.id, deal: x.d.id },
         close: () => this.setState({ taskOpen: '' }), del: () => { tdA.remove(); this.setState({ taskOpen: '' }); } } : tdDrd;
-    const td = tdBase ? { isTask: true, isDrd: false, closeA: 'Close task details', nameLabel: 'Task name', postA: 'Write a post on this task', ...tdBase, chat: chatView(tdBase.on, null) } : { chat: { posts: [], b: B('off') }, reqItems: [], statusOpts: [], ownerOpts: [], typeOpts: [] };
+    const td0 = tdBase ? { isTask: true, isDrd: false, closeA: 'Close task details', nameLabel: 'Task name', postA: 'Write a post on this task', ...tdBase, chat: chatView(tdBase.on, null) } : { chat: { posts: [], b: B('off') }, reqItems: [], statusOpts: [], ownerOpts: [], typeOpts: [] };
+    const tdKey = tdBase ? JSON.stringify(tdBase.on || tdBase.name || '') : '', tdTab = s.tdTab && s.tdTab.key === tdKey ? s.tdTab.tab : 'details';
+    const td = { ...td0, tabDetails: tdTab !== 'chat', tabChat: tdTab === 'chat',
+      tabSeg: [['details', 'Details'], ['chat', 'Chatter' + (td0.chat && td0.chat.count ? ' ' + td0.chat.count : '')]].map(([k, l]) => { const on = (k === 'chat') === (tdTab === 'chat');
+        return { label: l, sel: on ? 'true' : 'false', bg: on ? '#14112E' : 'transparent', fg: on ? '#FFFFFF' : '#14112E', go: () => this.setState({ tdTab: { key: tdKey, tab: k } }) }; }) };
     const ACT = (() => {
       const st = D.activity || [], has = (on) => st.some((e) => e.key === 'create' && e.on.type === on.type && e.on.id === on.id);
       const born = [];
@@ -2845,7 +3107,7 @@ export default class PartnerViewLogic extends DCLogic {
       setMe: (e) => { const UL0 = this.usersOf(this.state.data), u = UL0.find((x0) => x0.name === e.target.value) || UL0[0]; this.setState({ me: u.name, role: u.role, modal: '', imp: '' }); this.flash('Signed in as ' + u.name + ' (' + u.short + ')'); },
       setAdmin: () => { this.setState({ role: 'admin' }); this.flash('Viewing as Admin'); },
       setAe: () => { this.setState({ role: 'ae' }); this.flash('Viewing as AE or SA'); },
-      cl: (() => { const o = {}; ['k1', 'k2', 'k3', 'k4', 'k5', 'k6', 'k7', 'k8', 'k9', 'k10', 'k11', 'k12', 'k13', 'k14', 'k15', 'k16', 'k17', 'k18', 'k19', 'k20', 'k21', 'k22', 'k23', 'k24', 'k25', 'k26', 'k27', 'k28', 'k29', 'k30', 'k31', 'k32', 'k33', 'k34', 'k35', 'k36', 'k37', 'k38', 'k39', 'k40', 'k41', 'k42', 'k43', 'k44', 'k45', 'k46', 'k47', 'k48', 'k49', 'k50'].forEach((k) => { o[k] = clOf(k); }); return o; })(),
+      cl: (() => { const o = {}; ['k1', 'k2', 'k3', 'k4', 'k5', 'k6', 'k7', 'k8', 'k9', 'k10', 'k11', 'k12', 'k13', 'k14', 'k15', 'k16', 'k17', 'k18', 'k19', 'k20', 'k21', 'k22', 'k23', 'k24', 'k25', 'k26', 'k27', 'k28', 'k29', 'k30', 'k31', 'k32', 'k33', 'k34', 'k35', 'k36', 'k37', 'k38', 'k39', 'k40', 'k41', 'k42', 'k43', 'k44', 'k45', 'k46', 'k47', 'k48', 'k49', 'k50', 'k51'].forEach((k) => { o[k] = clOf(k); }); return o; })(),
       cht, hasCht: !!cInfo, td, hasTd: !!tdBase, alog, sideOpen: !s.sideHidden, sideHiddenA: s.sideHidden ? 'true' : 'false', sideLabel: s.sideHidden ? 'Show side panel' : 'Hide side panel', toggleSide: () => this.setState((st) => ({ sideHidden: !st.sideHidden })),
       isAe: !isAdmin, isAdmin, isSettings: screen === 'settings', setv, isContact: screen === 'contact' && !!ctSel, ctv, goContacts: () => this.setState({ screen: 'contacts' }),
       askReset: () => this.setState({ modal: 'reset' }), doReset: () => this.doReset(), closeModal: () => this.setState({ modal: '', combo: '' }),
@@ -2862,7 +3124,7 @@ export default class PartnerViewLogic extends DCLogic {
             this.setState({ modal: '' });
           } : noop };
       })(),
-      af, ff, tv, modalTime: s.modal === 'time' && !!px, modalDTime: s.modal === 'dtime' && screen === 'deal' && !!x,
+      af, ff, tv, modalTime: s.modal === 'time' && !!px, modalDTime: s.modal === 'dtime' && (screen === 'deal' || screen === 'time') && !!x,
       setTDate: setForm('timeForm', 'date'), setTHours: setForm('timeForm', 'hours'), setTRole: setForm('timeForm', 'role'), setTNote: setForm('timeForm', 'note'),
       setTMs: (e) => { const v = e.target.value; this.setState((st) => ({ timeForm: { ...(st.timeForm || {}), ms: v, task: '' } })); },
       setTSvc: (e) => { const v = e.target.value; this.setState((st) => ({ timeForm: { ...(st.timeForm || {}), svc: v } })); },
@@ -2875,7 +3137,7 @@ export default class PartnerViewLogic extends DCLogic {
       setFilePick: (e) => { const f0 = e.target.files && e.target.files[0]; this.setState((st) => ({ fileForm: { ...(st.fileForm || {}), fileName: f0 ? f0.name : '', fileSize: f0 ? f0.size : 0 } })); },
       setLostReason: setForm('lostForm', 'reason'), setLostComp: setForm('lostForm', 'competitor'), setLostNote: setForm('lostForm', 'note'),
       modalReset: s.modal === 'reset', modalLead: s.modal === 'lead', modalClose: s.modal === 'close' && !!x,
-      modalSe: s.modal === 'se' && !!x, modalMember: s.modal === 'member' && !!x, modalStake: s.modal === 'stake' && !!x, modalContact: s.modal === 'contact' && !!x,
+      modalSe: s.modal === 'se' && !!x, modalMember: s.modal === 'member' && ((s.memberForm || {}).ctx === 'lead' ? !!lead : !!x), modalStake: s.modal === 'stake' && !!x, modalContact: s.modal === 'contact' && !!x,
       se, mm, sk, cv,
       setSeScope: setForm('seForm', 'scope'), setSeNote: setForm('seForm', 'note'),
       setMemberQ: setForm('memberForm', 'q'), setMemberRole: setForm('memberForm', 'role'),
@@ -2887,7 +3149,7 @@ export default class PartnerViewLogic extends DCLogic {
       setContactQ: (e) => { const v = e.target.value; this.setState({ contactQ: v }); }, goCompanies: () => this.setState({ screen: 'companies' }),
       cmpSub: companies.length + ' companies', ctSub: allContacts.length + ' contacts across ' + companies.length + ' companies',
       teamScoped: !isAdmin, impOn: !!s.imp, impWho: ME + ' (' + meU.short + ')', impBy: s.imp || '',
-      stopImp: () => { const by = this.state.imp; this.setState({ me: by, role: 'admin', imp: '', screen: 'settings', setTab: 'users', modal: '' }); this.flash('Back to ' + by); }, isHome: screen === 'home', isLeads: screen === 'leads', isLead: screen === 'lead', isDeals: screen === 'deals', isDeal: screen === 'deal', isProjects: screen === 'projects', isProject: screen === 'project',
+      stopImp: () => { const by = this.state.imp; this.setState({ me: by, role: 'admin', imp: '', screen: 'settings', setTab: 'users', modal: '' }); this.flash('Back to ' + by); }, isHome: screen === 'home', isTime: screen === 'time', tl, isLeads: screen === 'leads', isLead: screen === 'lead', isDeals: screen === 'deals', isDeal: screen === 'deal', isProjects: screen === 'projects', isProject: screen === 'project',
       homeSub: 'Signed in as ' + meTag,
       kpis, queue, queueEmpty: queue.length === 0, queueCount: queue.length + (queue.length === 1 ? ' item' : ' items'), scenarios,
       leads, leadsEmpty: leads.length === 0, newLead: () => cLeadNew ? this.setState({ modal: 'lead' }) : noLeads(), lv, lff,

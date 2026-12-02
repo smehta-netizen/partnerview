@@ -12,6 +12,17 @@ export default function DealTaskTimeModal({ v }) {
             <h2 className="s-ef9167" id="dtime-title">Log time</h2>
             <p className="s-8d7f09">{v.dv?.dtm?.sub}</p>
           </div>
+          {on(v.dv?.dtm?.pickOn) && (<>
+            <div className="s-d08feb">
+              <label className="s-b34b0c" htmlFor="dt-task">Task or activity *</label>
+              <select className="s-404a47" id="dt-task" value={v.dv?.dtm?.task ?? ""} onChange={v.dv?.dtm?.setTask}>
+                {list(v.dv?.dtm?.taskOpts).map((o, i0) => (<React.Fragment key={i0}>
+                  <option value={o?.v}>{o?.label}</option>
+                </React.Fragment>))}
+              </select>
+              <span className="s-08e452">{v.dv?.dtm?.pickNote}</span>
+            </div>
+          </>)}
           <div className="s-ba0ec7">
             <div className="s-4cc8a6">
               <label className="s-b34b0c" htmlFor="dt-date">Date</label>

@@ -9,6 +9,7 @@ import LeadsScreen from './screens/LeadsScreen';
 import LeadScreen from './screens/LeadScreen';
 import DealsScreen from './screens/DealsScreen';
 import DealScreen from './screens/DealScreen';
+import TimeScreen from './screens/TimeScreen';
 import ProjectsScreen from './screens/ProjectsScreen';
 import ProjectScreen from './screens/ProjectScreen';
 import CompaniesScreen from './screens/CompaniesScreen';
@@ -139,6 +140,7 @@ export default function AppView({ v }) {
             {on(v.isLead) && <LeadScreen v={v} />}
             {on(v.isDeals) && <DealsScreen v={v} />}
             {on(v.isDeal) && <DealScreen v={v} />}
+            {on(v.isTime) && <TimeScreen v={v} />}
             {on(v.isProjects) && <ProjectsScreen v={v} />}
             {on(v.isProject) && <ProjectScreen v={v} />}
             {on(v.isCompanies) && <CompaniesScreen v={v} />}

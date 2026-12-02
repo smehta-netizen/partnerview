@@ -1,6 +1,6 @@
 # PartnerView (React)
 
-This is the PartnerView CRM and delivery prototype, ported from the Claude design canvas (v173) to a standard React + Vite app. Its behaviour, seed data and visuals match the prototype.
+This is the PartnerView CRM and delivery prototype, ported from the Claude design canvas (version of Dec 3, 2026) to a standard React + Vite app. Its behaviour, seed data and visuals match the prototype.
 
 ## Run it
 
@@ -20,8 +20,8 @@ src/logic/DCLogic.js          Base class (just React.Component)
 src/logic/PartnerViewLogic.js All state, seed data, permissions, calculations and handlers.
                               renderVals() builds one view-model object, called `v` in the views.
 src/views/AppView.jsx         Header, left nav, impersonation banner, toast; mounts the pieces below
-src/views/screens/*.jsx       One file per screen: Home, Leads, Lead, Deals, Deal, Projects, Project,
-                              Companies, Company, Contacts, Contact, Settings
+src/views/screens/*.jsx       One file per screen: Home, Leads, Lead, Deals, Deal, Log time, Projects,
+                              Project, Companies, Company, Contacts, Contact, Settings
 src/views/modals/*.jsx        Dialogs: new lead, new deal, log time, choose SE, close won, ...
 src/views/panels/*.jsx        Task / activity drawer and the chatter panel
 src/views/runtime.js          on() and list(), the helpers that replace the prototype's sc-if / sc-for
@@ -57,6 +57,9 @@ python3 tools/canvas-to-react/convert.py path/to/Main.dc.html .
 This rewrites `src/views/**`, `src/styles/app.css` and `src/logic/PartnerViewLogic.js`. Hand edits to those files will be overwritten, so once the team starts developing in React, stop regenerating.
 
 ## Notes for engineering
+
+- DRD import and export (deal › DRD tab) use SheetJS (`xlsx` 0.18.5, the last version on npm). `main.jsx` exposes it as `window.XLSX`, which the logic reads. That version has known advisories for parsing untrusted files; for production, install a current release from https://cdn.sheetjs.com or parse uploads on the server.
+- Downloads (DRD export) fall back to a plain browser download when the Claude artifact downloads API is not present, which is always the case in this app.
 
 - All roles, permissions (CRUD, record scope, actions, menu access) and sample users are in `PartnerViewLogic`, in `defaultSettings()`, `USERS` and `canDo`/`scopeOf`/`canAct`. Sign-in is simulated with the "Signed in as" picker.
 - Quote maths lives in `monthsOf`, `lineAmt`, `licAmt`, `payInfo` and `quoteTotals`. Service-line start and completion dates are derived from the time log in `lineProg`.
